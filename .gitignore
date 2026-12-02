@@ -1,0 +1,9 @@
+/target/
+**/*.rs.bk
+
+# By-products
+*.log
+*.tmp
+
+# OS
+.DS_Store

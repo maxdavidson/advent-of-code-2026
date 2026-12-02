@@ -1,0 +1,4 @@
+# Puzzle inputs must not be published, so everything in a day's folder except
+# Rust code is encrypted with git-crypt.
+src/day*/** filter=git-crypt diff=git-crypt
+src/day*/**/*.rs !filter !diff

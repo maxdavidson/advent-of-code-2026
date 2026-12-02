@@ -1,0 +1,10 @@
+# Run with: cargo deny check advisories sources
+
+[advisories]
+# Only report unmaintained crates that we depend on directly.
+unmaintained = "workspace"
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
