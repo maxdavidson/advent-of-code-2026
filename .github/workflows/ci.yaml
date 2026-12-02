@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 10
     steps:
       - name: Check out sources
@@ -68,7 +68,7 @@ jobs:
   # Separate, so a new advisory can't hide test results. Needs no inputs or key.
   deny:
     name: Check dependencies
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     steps:
       - name: Check out sources
