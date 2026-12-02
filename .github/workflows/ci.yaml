@@ -1,0 +1,90 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          # Build output embeds the decrypted inputs, and fork PRs can read caches.
+          cache: false
+          # Denied in the Clippy step, so lints never hide test results.
+          build-warnings: warn
+
+      - name: Install nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: nextest@0.9
+
+      - name: Install git-crypt
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq git-crypt
+
+      - name: Decrypt puzzle inputs
+        id: decrypt
+        env:
+          GIT_CRYPT_KEY: ${{ secrets.GIT_CRYPT_KEY }}
+        run: |
+          # Remove the key before any dependency code runs, even on failure.
+          trap 'rm -rf .git/git-crypt' EXIT
+          printf %s "$GIT_CRYPT_KEY" | base64 --decode | git-crypt unlock -
+          # Fails if any input was committed without being encrypted.
+          git-crypt status
+
+      - name: Run tests
+        run: cargo nextest run --locked --release --test-threads=1
+
+      - name: Run Clippy
+        if: ${{ !cancelled() && steps.decrypt.outcome == 'success' }}
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --locked --all-targets
+
+      - name: Check formatting
+        if: ${{ !cancelled() }}
+        run: cargo fmt --check
+
+  # Separate, so a new advisory can't hide test results. Needs no inputs or key.
+  deny:
+    name: Check dependencies
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          cache: false
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny@0.22
+
+      - name: Check advisories and sources
+        run: cargo deny --locked check advisories sources
