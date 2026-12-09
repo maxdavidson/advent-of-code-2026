@@ -1,134 +1,47 @@
-fn parse_input(input: &str) -> Vec<Vec<char>> {
-  input.lines().map(|line| line.chars().collect()).collect()
+fn parse_input(input: &str) -> (Vec<u8>, usize) {
+  let cols = input.lines().next().unwrap().len();
+  (input.lines().flat_map(str::bytes).collect(), cols)
 }
 
-const fn mask(shape: char) -> u8 {
+const fn mask(shape: u8) -> u8 {
   match shape {
-    '|' => 0b0011,
-    '-' => 0b1100,
-    'F' => 0b1010,
-    '7' => 0b0110,
-    'L' => 0b1001,
-    'J' => 0b0101,
+    b'|' => 0b0011,
+    b'-' => 0b1100,
+    b'F' => 0b1010,
+    b'7' => 0b0110,
+    b'L' => 0b1001,
+    b'J' => 0b0101,
     _ => 0,
   }
 }
 
-const fn base_time(shape: char) -> usize {
+const fn base_time(shape: u8) -> usize {
   match shape {
-    '|' => 2,
-    '-' => 3,
-    'F' => 5,
-    '7' => 7,
-    'L' => 11,
-    'J' => 13,
+    b'|' => 2,
+    b'-' => 3,
+    b'F' => 5,
+    b'7' => 7,
+    b'L' => 11,
+    b'J' => 13,
     _ => 0,
   }
 }
 
-fn deduce(grid: &mut [Vec<char>]) {
-  let rows = grid.len();
-  let cols = grid[0].len();
-  let directions: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
-  let bits: [u8; 4] = [1, 2, 4, 8];
-
-  loop {
-    let mut changed = false;
-    for r in 0..rows {
-      for c in 0..cols {
-        if grid[r][c] != '.' {
-          continue;
-        }
-
-        let mut allowed = 0;
-        let mut required = 0;
-        for (i, &(dr, dc)) in directions.iter().enumerate() {
-          let Some(rr) = r.checked_add_signed(dr) else {
-            continue;
-          };
-          let Some(cc) = c.checked_add_signed(dc) else {
-            continue;
-          };
-          if rr >= rows || cc >= cols {
-            continue;
-          }
-
-          let neighbor = grid[rr][cc];
-          if neighbor == '#' {
-            continue;
-          }
-          let m = mask(neighbor);
-          if m != 0 {
-            if m & bits[i ^ 1] != 0 {
-              required |= bits[i];
-            }
-          } else {
-            allowed |= bits[i];
-          }
-        }
-
-        let permit = allowed | required;
-        let candidates: Vec<char> = "|-F7LJ"
-          .chars()
-          .filter(|&shape| {
-            let m = mask(shape);
-            (m | permit) == permit && m & required == required
-          })
-          .collect();
-        if candidates.len() == 1 {
-          grid[r][c] = candidates[0];
-          changed = true;
-        }
-      }
-    }
-    if !changed {
-      break;
-    }
-  }
-}
-
-pub fn part1(input: &str) -> usize {
-  let mut grid = parse_input(input);
-  deduce(&mut grid);
-  grid
-    .iter()
-    .enumerate()
-    .flat_map(|(r, row)| {
-      row
-        .iter()
-        .enumerate()
-        .map(move |(c, &shape)| base_time(shape) * (1 + r + 1000 * c))
-    })
-    .sum()
-}
-
-const SHAPES: [char; 6] = ['|', '-', 'F', '7', 'L', 'J'];
-
-const fn shape_bit(shape: char) -> u8 {
-  match shape {
-    '|' => 1,
-    '-' => 2,
-    'F' => 4,
-    '7' => 8,
-    'L' => 16,
-    'J' => 32,
-    _ => 0,
-  }
-}
+const SHAPES: [u8; 6] = *b"|-F7LJ";
 
 const fn shapes_with(dir: usize) -> u8 {
   let mut m = 0;
   let mut i = 0;
   while i < SHAPES.len() {
     if mask(SHAPES[i]) & (1 << dir) != 0 {
-      m |= shape_bit(SHAPES[i]);
+      m |= 1 << i;
     }
     i += 1;
   }
   m
 }
 
-fn candidates(tiles: &[char], cols: usize, i: usize) -> u8 {
+fn candidates(tiles: &[u8], cols: usize, i: usize) -> u8 {
   let rows = tiles.len() / cols;
   let r = i / cols;
   let c = i % cols;
@@ -149,7 +62,7 @@ fn candidates(tiles: &[char], cols: usize, i: usize) -> u8 {
     }
 
     let neighbor = tiles[rr * cols + cc];
-    if neighbor == '#' {
+    if neighbor == b'#' {
       continue;
     }
     let m = mask(neighbor);
@@ -164,13 +77,42 @@ fn candidates(tiles: &[char], cols: usize, i: usize) -> u8 {
 
   let permit = allowed | required;
   let mut domain = 0;
-  for shape in SHAPES {
+  for (si, &shape) in SHAPES.iter().enumerate() {
     let m = mask(shape);
     if (m | permit) == permit && m & required == required {
-      domain |= shape_bit(shape);
+      domain |= 1 << si;
     }
   }
   domain
+}
+
+fn deduce(tiles: &mut [u8], cols: usize) {
+  loop {
+    let mut changed = false;
+    for i in 0..tiles.len() {
+      if tiles[i] == b'.' {
+        let domain = candidates(tiles, cols, i);
+        if domain.is_power_of_two() {
+          tiles[i] = SHAPES[domain.trailing_zeros() as usize];
+          changed = true;
+        }
+      }
+    }
+    if !changed {
+      break;
+    }
+  }
+}
+
+pub fn part1(input: &str) -> usize {
+  let (tiles, cols) = parse_input(input);
+  let mut tiles = tiles;
+  deduce(&mut tiles, cols);
+  tiles
+    .iter()
+    .enumerate()
+    .map(|(i, &shape)| base_time(shape) * (1 + i / cols + 1000 * (i % cols)))
+    .sum()
 }
 
 enum Trail {
@@ -196,25 +138,25 @@ enum Trail {
 
 struct Solver {
   cols: usize,
-  tiles: Vec<char>,
+  tiles: Vec<u8>,
   domain: Vec<u8>,
   total_tiles: usize,
   parent: Vec<usize>,
   size: Vec<usize>,
   ends: Vec<i32>,
   trail: Vec<Trail>,
-  found: Option<usize>,
+  dots: Vec<usize>,
 }
 
 impl Solver {
-  fn new(tiles: &[char], cols: usize) -> Self {
+  fn new(tiles: &[u8], cols: usize) -> Self {
     let mut domain = vec![0; tiles.len()];
     let mut total_tiles = 0;
     for (i, &shape) in tiles.iter().enumerate() {
-      if shape != '#' {
+      if shape != b'#' {
         total_tiles += 1;
       }
-      if shape == '.' {
+      if shape == b'.' {
         domain[i] = candidates(tiles, cols, i);
       }
     }
@@ -227,7 +169,7 @@ impl Solver {
       size: vec![1; tiles.len()],
       ends: vec![0; tiles.len()],
       trail: Vec::new(),
-      found: None,
+      dots: Vec::new(),
     }
   }
 
@@ -279,23 +221,14 @@ impl Solver {
         let Some(j) = self.at(i, dir) else {
           continue;
         };
-        if m & (1 << dir) != 0 && mask(self.tiles[j]) != 0 {
-          self.union(i, j);
-        }
-      }
-    }
-    for i in 0..self.tiles.len() {
-      let m = mask(self.tiles[i]);
-      if m == 0 {
-        continue;
-      }
-      for dir in 0..4 {
-        let Some(j) = self.at(i, dir) else {
+        if m & (1 << dir) == 0 {
           continue;
-        };
-        if m & (1 << dir) != 0 && self.tiles[j] == '.' {
+        }
+        if self.tiles[j] == b'.' {
           let rt = self.root(i);
           self.ends[rt] += 1;
+        } else if mask(self.tiles[j]) & (1 << (dir ^ 1)) != 0 {
+          self.union(i, j);
         }
       }
     }
@@ -310,17 +243,20 @@ impl Solver {
     self.tiles[i] = SHAPES[si];
     self.domain[i] = 0;
     for dir in 0..4 {
+      let points = m & (1 << dir) != 0;
       let Some(j) = self.at(i, dir) else {
+        if points {
+          return false;
+        }
         continue;
       };
-      let points = m & (1 << dir) != 0;
       match self.tiles[j] {
-        '#' => {
+        b'#' => {
           if points {
             return false;
           }
         }
-        '.' => {
+        b'.' => {
           let keep = if points {
             shapes_with(dir ^ 1)
           } else {
@@ -369,14 +305,10 @@ impl Solver {
       let Some(j) = self.at(i, dir) else {
         continue;
       };
-      if self.tiles[j] != '.' {
+      if self.tiles[j] != b'.' {
         continue;
       }
-      let can_i = (0..SHAPES.len()).any(|si| {
-        self.domain[i] & shape_bit(SHAPES[si]) != 0
-          && mask(SHAPES[si]) & (1 << dir) != 0
-      });
-      if !can_i {
+      if self.domain[i] & shapes_with(dir) == 0 {
         let nd = self.domain[j] & !shapes_with(dir ^ 1);
         if nd == 0 {
           return false;
@@ -390,11 +322,7 @@ impl Solver {
           queue.push(j);
         }
       }
-      let can_j = (0..SHAPES.len()).any(|si| {
-        self.domain[j] & shape_bit(SHAPES[si]) != 0
-          && mask(SHAPES[si]) & (1 << (dir ^ 1)) != 0
-      });
-      if !can_j {
+      if self.domain[j] & shapes_with(dir ^ 1) == 0 {
         let nd = self.domain[i] & !shapes_with(dir);
         if nd == 0 {
           return false;
@@ -412,14 +340,14 @@ impl Solver {
     true
   }
 
-  fn sealed(&mut self, i: usize) -> bool {
+  fn sealed(&self, i: usize) -> bool {
     let rt = self.root(i);
     self.ends[rt] == 0 && self.size[rt] < self.total_tiles
   }
 
   fn cascade(&mut self, queue: &mut Vec<usize>) -> bool {
     while let Some(i) = queue.pop() {
-      if self.tiles[i] != '.' {
+      if self.tiles[i] != b'.' {
         continue;
       }
       let d = self.domain[i];
@@ -427,14 +355,12 @@ impl Solver {
         return false;
       }
       if d.is_power_of_two() {
-        let mut q = Vec::new();
-        if !self.assign(i, d.trailing_zeros() as usize, &mut q) {
+        if !self.assign(i, d.trailing_zeros() as usize, queue) {
           return false;
         }
         if self.sealed(i) {
           return false;
         }
-        queue.extend(q);
       } else if !self.filter(i, queue) {
         return false;
       }
@@ -446,7 +372,7 @@ impl Solver {
     while self.trail.len() > mark {
       match self.trail.pop().unwrap() {
         Trail::Assign { i, domain } => {
-          self.tiles[i] = '.';
+          self.tiles[i] = b'.';
           self.domain[i] = domain;
         }
         Trail::Domain { i, domain } => {
@@ -470,7 +396,7 @@ impl Solver {
   }
 
   fn check_loop(&self) -> Option<usize> {
-    let start = self.tiles.iter().position(|&shape| shape != '#')?;
+    let start = self.tiles.iter().position(|&shape| shape != b'#')?;
     let mut seen = vec![false; self.tiles.len()];
     let mut stack = vec![start];
     let mut count = 0;
@@ -485,7 +411,7 @@ impl Solver {
         let Some(j) = self.at(i, dir) else {
           continue;
         };
-        if m & (1 << dir) != 0 && self.tiles[j] != '#' {
+        if m & (1 << dir) != 0 && self.tiles[j] != b'#' {
           stack.push(j);
         }
       }
@@ -505,51 +431,46 @@ impl Solver {
     )
   }
 
-  fn search(&mut self) -> bool {
-    let unassigned: Vec<usize> = (0..self.tiles.len())
-      .filter(|&i| self.tiles[i] == '.')
-      .collect();
-    if unassigned.is_empty() {
-      self.found = self.check_loop();
-      return self.found.is_some();
-    }
-    let best = unassigned
-      .into_iter()
+  fn search(&mut self) -> Option<usize> {
+    let Some(best) = self
+      .dots
+      .iter()
+      .copied()
+      .filter(|&i| self.tiles[i] == b'.')
       .min_by_key(|&i| self.domain[i].count_ones())
-      .unwrap();
+    else {
+      return self.check_loop();
+    };
     let d = self.domain[best];
-    for (si, &shape) in SHAPES.iter().enumerate() {
-      if d & shape_bit(shape) == 0 {
+    for (si, _) in SHAPES.iter().enumerate() {
+      if d & (1 << si) == 0 {
         continue;
       }
       let mark = self.trail.len();
-      let mut queue = vec![best];
+      let mut queue = Vec::new();
       if self.assign(best, si, &mut queue)
         && !self.sealed(best)
         && self.cascade(&mut queue)
-        && self.search()
+        && let Some(found) = self.search()
       {
         self.undo(mark);
-        return true;
+        return Some(found);
       }
       self.undo(mark);
     }
-    false
+    None
   }
 }
 
 pub fn part2(input: &str) -> usize {
-  let mut grid = parse_input(input);
-  deduce(&mut grid);
-  let cols = grid[0].len();
-  let mut solver = Solver::new(&grid.concat(), cols);
+  let (mut tiles, cols) = parse_input(input);
+  deduce(&mut tiles, cols);
+  let mut solver = Solver::new(&tiles, cols);
   solver.link();
-  let mut queue: Vec<usize> = (0..solver.tiles.len())
-    .filter(|&i| solver.tiles[i] == '.')
-    .collect();
+  solver.dots = (0..tiles.len()).filter(|&i| tiles[i] == b'.').collect();
+  let mut queue: Vec<usize> = solver.dots.clone();
   assert!(solver.cascade(&mut queue));
-  assert!(solver.search());
-  solver.found.unwrap()
+  solver.search().unwrap()
 }
 
 #[cfg(test)]
